@@ -2,6 +2,12 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
+## [Não lançado] — desempenho (v78)
+
+- **Imagens sob demanda.** O `sw.js` passa a pré-baixar só o essencial (30 arquivos: página, código, estilos, ícones) em vez de 454. As imagens entram no cache `berzerker-midia` quando são vistas, e ele sobrevive à atualização de versão; a publicação gera `imagens.json` (`scripts/build-site.sh`) para descartar só as imagens que mudaram. **Consequência:** imagem nunca aberta não aparece offline.
+- **Abas montadas só ao abrir**, Histórico com os 100 registros mais recentes (botão "Mostrar mais"; os totais continuam somando tudo) e Chart.js carregado apenas quando há gráfico.
+- **XP mais rápido, com os mesmos números:** semana ISO e nomes normalizados ficam guardados, o PR automático compara só o histórico do mesmo exercício, o selo Tanque de Guerra deixa de recalcular o XP a cada registro e o XP global é reaproveitado enquanto os dados não mudam.
+
 ## [Não lançado] — novos temas: direção de arte e lote 1 (selos + 2 fundos)
 
 - **Site religado (30/10/2026).** O modo manutenção acabou: o arquivo `MANUTENCAO` da raiz foi removido, então `scripts/build-site.sh` volta a publicar o app completo (`index.html`, `js/`, `images/`, `vendor/`) e o `sw.js` do app (`v77`) reassume o lugar do `scripts/manutencao-sw.js` (`v76`). <https://lucasrangel89.github.io/diario/> volta a abrir o diário, e quem já tinha o PWA instalado atualiza o Service Worker na primeira visita com rede, sem perder dados. As peças de manutenção (`manutencao.html`, `scripts/manutencao-sw.js`, o modo do `build-site.sh`) ficam no repositório: para desligar de novo basta recriar o `MANUTENCAO` (`docs/MANUTENCAO.md` §1). Nenhum arquivo do app mudou, então `sw.js` não sobe de versão.

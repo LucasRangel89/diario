@@ -29,4 +29,8 @@ fi
 cp -r index.html manifest.webmanifest sw.js "$OUT/"
 cp -r icon-192.png icon-512.png apple-touch-icon.png "$OUT/"
 cp -r js vendor images "$OUT/"
+# Impressão digital (SHA-1) de cada imagem publicada. O sw.js guarda as imagens num cache que a
+# atualização não apaga e usa esta lista para descartar somente as que mudaram.
+(cd "$OUT" && find images -type f ! -name '*.json' -print0 | LC_ALL=C sort -z | xargs -0 sha1sum \
+    | awk 'BEGIN { printf "{" } { printf "%s\"%s\":\"%s\"", s, $2, substr($1, 1, 16); s = "," } END { print "}" }' > imagens.json)
 du -sh "$OUT"

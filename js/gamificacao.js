@@ -411,7 +411,15 @@ const THEMES = {
 // ============================================================
 // UTILITÁRIOS DE SEMANA/DATA
 // ============================================================
+// Semana ISO de uma data. Pura e chamada milhões de vezes no cálculo de XP: guarda cada resultado.
 function isoWeekKey(dateStr) {
+    const cache = isoWeekKey.cache || (isoWeekKey.cache = new Map());
+    let chave = cache.get(dateStr);
+    if (chave === undefined) cache.set(dateStr, chave = calcularSemanaISO(dateStr));
+    return chave;
+}
+
+function calcularSemanaISO(dateStr) {
     const d = new Date(dateStr + 'T12:00:00');
     const day = (d.getDay() + 6) % 7; // seg=0
     d.setDate(d.getDate() - day + 3); // quinta-feira da semana

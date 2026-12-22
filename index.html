@@ -14,8 +14,6 @@
     <link rel="icon" type="image/png" href="icon-192.png">
     <!-- Tailwind (build local — funciona offline, sem CDN) -->
     <link rel="stylesheet" href="vendor/tailwind.css">
-    <!-- Chart.js (local — funciona offline) -->
-    <script src="vendor/chart.umd.js"></script>
     <!-- Fontes (progressivo: sem internet, cai nas famílias do sistema) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1104,7 +1102,13 @@
         // PWA: registra o service worker (só em http/https) e pede armazenamento persistente
         if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
             window.addEventListener('load', () => {
+                const primeiraVisita = !navigator.serviceWorker.controller;
                 navigator.serviceWorker.register('./sw.js').catch(() => {});
+                // Na 1ª visita, imagens e fontes carregam antes de o service worker assumir: pede para guardá-las (offline).
+                if (primeiraVisita && navigator.serviceWorker.ready) navigator.serviceWorker.ready.then(reg => {
+                    const urls = Array.from(document.images, i => i.currentSrc).concat(performance.getEntriesByType('resource').map(r => r.name));
+                    reg.active.postMessage({ guardar: [...new Set(urls)].filter(u => /^https?:.*\.(webp|png|jpe?g|gif|svg|woff2?)$/i.test(u)) });
+                });
                 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
             });
         }

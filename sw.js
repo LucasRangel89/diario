@@ -1,9 +1,14 @@
 // Service worker do Diário de Cargas.
 // App 100% local (Tailwind e Chart.js empacotados em /vendor) — funciona offline na academia.
-// Estratégia: rede primeiro para os arquivos do app (sempre a versão nova quando há sinal),
-// cache como reserva offline. Incremente VERSION ao atualizar app/ativos para renovar o cache offline.
-const VERSION = 'v77';
+// Estratégia:
+//  - página e código: rede primeiro (sempre a versão nova quando há sinal), cache como reserva offline;
+//  - imagens e fontes: cache primeiro, num cache próprio (MIDIA) que a troca de versão não apaga.
+// Só o essencial para abrir offline é pré-baixado (página, código, estilos, ícones); as imagens
+// entram no cache quando são vistas. Incremente VERSION ao atualizar app/ativos: renova o cache
+// do app e confere quais imagens mudaram.
+const VERSION = 'v78';
 const CACHE = 'berzerker-' + VERSION;
+const MIDIA = 'berzerker-midia';
 const CORE = [
   './',
   './index.html',
@@ -34,436 +39,14 @@ const CORE = [
   './js/boss.js',
   './js/registro.js',
   './js/app.js',
-  './images/bosses/golem-anilhas.webp',
-  './images/bosses/hidra-titanio.webp',
-  './images/bosses/mecagorila.webp',
-  './images/bosses/behemoth.webp',
-  './images/bosses/cavaleiro-de-ferro.webp',
-  './images/bosses/ogro-da-bigorna.webp',
-  './images/bosses/quimera-blindada.webp',
-  './images/bosses/dragao-de-aco.webp',
-  './images/bosses/minotauro-das-forjas.webp',
-  './images/bosses/leviatan-de-ferro.webp',
-  './images/bosses/tita-de-escorcia.webp',
-  './images/bosses/colosso-das-forjas.webp',
-  './images/bosses/mu-de-aries.webp',
-  './images/bosses/aldebaran-de-touro.webp',
-  './images/bosses/saga-de-gemeos.webp',
-  './images/bosses/mascara-da-morte-de-cancer.webp',
-  './images/bosses/aiolia-de-leao.webp',
-  './images/bosses/shaka-de-virgem.webp',
-  './images/bosses/dohko-de-libra.webp',
-  './images/bosses/milo-de-escorpiao.webp',
-  './images/bosses/aiolos-de-sagitario.webp',
-  './images/bosses/shura-de-capricornio.webp',
-  './images/bosses/camus-de-aquario.webp',
-  './images/bosses/grande-mestre.webp',
-  './images/bosses/leao-de-nemeia.webp',
-  './images/bosses/hidra-de-lerna.webp',
-  './images/bosses/corca-de-cerineia.webp',
-  './images/bosses/javali-de-erimanto.webp',
-  './images/bosses/estabulos-de-augias.webp',
-  './images/bosses/passaros-do-estinfalo.webp',
-  './images/bosses/touro-de-crete.webp',
-  './images/bosses/eguas-de-diomedes.webp',
-  './images/bosses/cinturao-de-hipolita.webp',
-  './images/bosses/rebanho-de-geriao.webp',
-  './images/bosses/macas-das-hesperides.webp',
-  './images/bosses/cerbero.webp',
-  './images/bosses/o-predador.webp',
-  './images/bosses/o-exterminador.webp',
-  './images/bosses/tubarao.webp',
-  './images/bosses/hans-gruber.webp',
-  './images/bosses/ivan-drago.webp',
-  './images/bosses/chucky.webp',
-  './images/bosses/o-coringa.webp',
-  './images/bosses/freddy-krueger.webp',
-  './images/bosses/agent-smith.webp',
-  './images/bosses/pennywise.webp',
-  './images/bosses/thanos.webp',
-  './images/bosses/darth-vader.webp',
-  './images/bosses/saci.webp',
-  './images/bosses/curupira.webp',
-  './images/bosses/caipora.webp',
-  './images/bosses/lobisomem.webp',
-  './images/bosses/cuca.webp',
-  './images/bosses/mula-sem-cabeca.webp',
-  './images/bosses/iara.webp',
-  './images/bosses/boto.webp',
-  './images/bosses/boitata.webp',
-  './images/bosses/naia.webp',
-  './images/bosses/mapinguari.webp',
-  './images/bosses/anhanguera.webp',
-  './images/bosses/draugr.webp',
-  './images/bosses/troll-jovem-de-gelo.webp',
-  './images/bosses/nokk-do-fiorde.webp',
-  './images/bosses/huldra-da-floresta.webp',
-  './images/bosses/fenrir.webp',
-  './images/bosses/jormungandr.webp',
-  './images/bosses/surtr.webp',
-  './images/bosses/fafnir.webp',
-  './images/bosses/nidhogg.webp',
-  './images/bosses/skoll.webp',
-  './images/bosses/ymir.webp',
-  './images/bosses/ragnarok.webp',
-  './images/bosses/provocador-da-arena.webp',
-  './images/bosses/mirmilao-feroz.webp',
-  './images/bosses/retiario-mestre.webp',
-  './images/bosses/dupla-de-dimachaeri.webp',
-  './images/bosses/hoplomaco.webp',
-  './images/bosses/bestiario-e-pantera.webp',
-  './images/bosses/venator-e-urso.webp',
-  './images/bosses/leao-da-numidia.webp',
-  './images/bosses/touro-da-arena.webp',
-  './images/bosses/capitao-dos-pretorianos.webp',
-  './images/bosses/comodo-o-imperador.webp',
-  './images/bosses/maximo-o-gladiador.webp',
-  './images/bosses/goblin-chefe.webp',
-  './images/bosses/ogro-da-ponte.webp',
-  './images/bosses/golem-de-pedra.webp',
-  './images/bosses/necromante.webp',
-  './images/bosses/hidra-do-pantano.webp',
-  './images/bosses/grifo-guardiao.webp',
-  './images/bosses/minotauro-da-masmorra.webp',
-  './images/bosses/mago-negro.webp',
-  './images/bosses/dragao-anciao.webp',
-  './images/bosses/tita-de-ferro.webp',
-  './images/bosses/rei-demonio.webp',
-  './images/bosses/mestre-do-jogo.webp',
-  './images/bosses/enxame-de-drones.webp',
-  './images/bosses/pirata-espacial.webp',
-  './images/bosses/androide-rebelde.webp',
-  './images/bosses/mutante-das-luas.webp',
-  './images/bosses/rainha-dos-insetos.webp',
-  './images/bosses/colosso-estelar.webp',
-  './images/bosses/leviatan-do-espaco.webp',
-  './images/bosses/nucleo-de-ia-rebelde.webp',
-  './images/bosses/dominio-sombrio.webp',
-  './images/bosses/buraco-negro-vivo.webp',
-  './images/bosses/devorador-de-planetas.webp',
-  './images/bosses/imperador-galactico.webp',
-  './images/bosses/goblins-de-moria.webp',
-  './images/bosses/espectros-do-anel.webp',
-  './images/bosses/balrog-de-morgoth.webp',
-  './images/bosses/lurtz-o-uruk-hai.webp',
-  './images/bosses/wargs-das-terras-bravias.webp',
-  './images/bosses/uruk-hai-do-abismo-de-helm.webp',
-  './images/bosses/saruman-o-branco.webp',
-  './images/bosses/espectros-de-dunharrow.webp',
-  './images/bosses/laracna.webp',
-  './images/bosses/rei-bruxo-de-angmar.webp',
-  './images/bosses/gollum-o-portador-caido.webp',
-  './images/bosses/sauron-o-senhor-do-anel.webp',
-  './images/bosses/jackalman.webp',
-  './images/bosses/monkian.webp',
-  './images/bosses/vultureman.webp',
-  './images/bosses/slithe.webp',
-  './images/bosses/ratar-o.webp',
-  './images/bosses/grune.webp',
-  './images/bosses/safari-joe.webp',
-  './images/bosses/captain-shiner.webp',
-  './images/bosses/hammerhand.webp',
-  './images/bosses/the-driller.webp',
-  './images/bosses/mumm-ra-mumificada.webp',
-  './images/bosses/mumm-ra-poderoso.webp',
-  './images/bosses/impressora-em-pane.webp',
-  './images/bosses/reuniao-que-poderia-ser-um-email.webp',
-  './images/bosses/grampeador-na-gelatina.webp',
-  './images/bosses/angela.webp',
-  './images/bosses/dwight.webp',
-  './images/bosses/toby.webp',
-  './images/bosses/olimpiadas-do-escritorio.webp',
-  './images/bosses/jan-levinson.webp',
-  './images/bosses/robert-california.webp',
-  './images/bosses/jo-bennett.webp',
-  './images/bosses/premiacao-dos-dundies.webp',
-  './images/bosses/ultimo-expediente.webp'
-,
-  './images/bosses/mercador-de-repolhos.webp',
-  './images/bosses/arqueiras-yuyan.webp',
-  './images/bosses/comandante-zhao.webp',
-  './images/bosses/jet.webp',
-  './images/bosses/principe-zuko.webp',
-  './images/bosses/long-feng.webp',
-  './images/bosses/koh-o-ladrao-de-rostos.webp',
-  './images/bosses/wan-shi-tong.webp',
-  './images/bosses/hama.webp',
-  './images/bosses/homem-combustao.webp',
-  './images/bosses/azula.webp',
-  './images/bosses/ozai-o-senhor-do-fogo.webp',
-  './images/bosses/quico.webp',
-  './images/bosses/chiquinha.webp',
-  './images/bosses/nhonho.webp',
-  './images/bosses/jaiminho.webp',
-  './images/bosses/prof-girafales.webp',
-  './images/bosses/dona-florinda.webp',
-  './images/bosses/bruxa-do-71.webp',
-  './images/bosses/monstros-de-tv.webp',
-  './images/bosses/seu-barriga.webp',
-  './images/bosses/catorze-meses-de-aluguel.webp',
-  './images/bosses/bola-de-boliche-da-vila.webp',
-  './images/bosses/copia-do-chapolin.webp',
-  './images/bosses/cla-do-pe.webp',
-  './images/bosses/baxter-stockman.webp',
-  './images/bosses/bebop.webp',
-  './images/bosses/rocksteady.webp',
-  './images/bosses/rei-dos-ratos.webp',
-  './images/bosses/slash.webp',
-  './images/bosses/leatherhead.webp',
-  './images/bosses/tokka-e-rahzar.webp',
-  './images/bosses/traag-e-granitor.webp',
-  './images/bosses/krang.webp',
-  './images/bosses/technodrome.webp',
-  './images/bosses/destruidor.webp',
-  './images/bosses/nelson.webp',
-  './images/bosses/trio-do-patio.webp',
-  './images/bosses/willie.webp',
-  './images/bosses/chefe-wiggum.webp',
-  './images/bosses/tony-gordo.webp',
-  './images/bosses/krusty.webp',
-  './images/bosses/kang-e-kodos.webp',
-  './images/bosses/hank-scorpio.webp',
-  './images/bosses/sr-burns.webp',
-  './images/bosses/bob-sideshow.webp',
-  './images/bosses/loja-de-conveniencia.webp',
-  './images/bosses/multidao-de-springfield.webp',
-  './images/bosses/mimico.webp',
-  './images/bosses/aranha-gigante.webp',
-  './images/bosses/cubo-gelatinoso.webp',
-  './images/bosses/urso-coruja.webp',
-  './images/bosses/demonio-das-sombras.webp',
-  './images/bosses/beholder.webp',
-  './images/bosses/devorador-de-mentes.webp',
-  './images/bosses/hidra.webp',
-  './images/bosses/lich.webp',
-  './images/bosses/dragao-vermelho.webp',
-  './images/bosses/tiamat.webp',
-  './images/bosses/vingador.webp',
-  './images/temas/classico.webp',
-  './images/temas/zodiaco.webp',
-  './images/temas/hercules.webp',
-  './images/temas/acao.webp',
-  './images/temas/folclore.webp',
-  './images/temas/nordica.webp',
-  './images/temas/roma.webp',
-  './images/temas/rpg.webp',
-  './images/temas/galactica.webp',
-  './images/temas/aneis.webp',
-  './images/temas/thundercats.webp',
-  './images/temas/office.webp',
-  './images/temas/avatar.webp',
-  './images/temas/vila.webp',
-  './images/temas/esgoto.webp',
-  './images/temas/springfield.webp',
-  './images/temas/caverna.webp',
-  './images/cards/acao.webp',
-  './images/cards/aneis.webp',
-  './images/cards/avatar.webp',
-  './images/cards/caverna.webp',
-  './images/cards/classico.webp',
-  './images/cards/folclore.webp',
-  './images/cards/galactica.webp',
-  './images/cards/hercules.webp',
-  './images/cards/esgoto.webp',
-  './images/cards/nordica.webp',
-  './images/cards/roma.webp',
-  './images/cards/springfield.webp',
-  './images/cards/vila.webp',
-  './images/cards/rpg.webp',
-  './images/cards/zodiaco.webp',
-  './images/cards/thundercats.webp',
-  './images/cards/office.webp',
-  './images/patentes/acao-01.webp',
-  './images/patentes/acao-02.webp',
-  './images/patentes/acao-03.webp',
-  './images/patentes/acao-04.webp',
-  './images/patentes/acao-05.webp',
-  './images/patentes/acao-06.webp',
-  './images/patentes/acao-07.webp',
-  './images/patentes/acao-08.webp',
-  './images/patentes/acao-09.webp',
-  './images/patentes/acao-10.webp',
-  './images/patentes/aneis-01.webp',
-  './images/patentes/aneis-02.webp',
-  './images/patentes/aneis-03.webp',
-  './images/patentes/aneis-04.webp',
-  './images/patentes/aneis-05.webp',
-  './images/patentes/aneis-06.webp',
-  './images/patentes/aneis-07.webp',
-  './images/patentes/aneis-08.webp',
-  './images/patentes/aneis-09.webp',
-  './images/patentes/aneis-10.webp',
-  './images/patentes/classico-01.webp',
-  './images/patentes/classico-02.webp',
-  './images/patentes/classico-03.webp',
-  './images/patentes/classico-04.webp',
-  './images/patentes/classico-05.webp',
-  './images/patentes/classico-06.webp',
-  './images/patentes/classico-07.webp',
-  './images/patentes/classico-08.webp',
-  './images/patentes/classico-09.webp',
-  './images/patentes/classico-10.webp',
-  './images/patentes/folclore-01.webp',
-  './images/patentes/folclore-02.webp',
-  './images/patentes/folclore-03.webp',
-  './images/patentes/folclore-04.webp',
-  './images/patentes/folclore-05.webp',
-  './images/patentes/folclore-06.webp',
-  './images/patentes/folclore-07.webp',
-  './images/patentes/folclore-08.webp',
-  './images/patentes/folclore-09.webp',
-  './images/patentes/folclore-10.webp',
-  './images/patentes/galactica-01.webp',
-  './images/patentes/galactica-02.webp',
-  './images/patentes/galactica-03.webp',
-  './images/patentes/galactica-04.webp',
-  './images/patentes/galactica-05.webp',
-  './images/patentes/galactica-06.webp',
-  './images/patentes/galactica-07.webp',
-  './images/patentes/galactica-08.webp',
-  './images/patentes/galactica-09.webp',
-  './images/patentes/galactica-10.webp',
-  './images/patentes/hercules-01.webp',
-  './images/patentes/hercules-02.webp',
-  './images/patentes/hercules-03.webp',
-  './images/patentes/hercules-04.webp',
-  './images/patentes/hercules-05.webp',
-  './images/patentes/hercules-06.webp',
-  './images/patentes/hercules-07.webp',
-  './images/patentes/hercules-08.webp',
-  './images/patentes/hercules-09.webp',
-  './images/patentes/hercules-10.webp',
-  './images/patentes/nordica-01.webp',
-  './images/patentes/nordica-02.webp',
-  './images/patentes/nordica-03.webp',
-  './images/patentes/nordica-04.webp',
-  './images/patentes/nordica-05.webp',
-  './images/patentes/nordica-06.webp',
-  './images/patentes/nordica-07.webp',
-  './images/patentes/nordica-08.webp',
-  './images/patentes/nordica-09.webp',
-  './images/patentes/nordica-10.webp',
-  './images/patentes/roma-01.webp',
-  './images/patentes/roma-02.webp',
-  './images/patentes/roma-03.webp',
-  './images/patentes/roma-04.webp',
-  './images/patentes/roma-05.webp',
-  './images/patentes/roma-06.webp',
-  './images/patentes/roma-07.webp',
-  './images/patentes/roma-08.webp',
-  './images/patentes/roma-09.webp',
-  './images/patentes/roma-10.webp',
-  './images/patentes/rpg-01.webp',
-  './images/patentes/rpg-02.webp',
-  './images/patentes/rpg-03.webp',
-  './images/patentes/rpg-04.webp',
-  './images/patentes/rpg-05.webp',
-  './images/patentes/rpg-06.webp',
-  './images/patentes/rpg-07.webp',
-  './images/patentes/rpg-08.webp',
-  './images/patentes/rpg-09.webp',
-  './images/patentes/rpg-10.webp',
-  './images/patentes/zodiaco-01.webp',
-  './images/patentes/zodiaco-02.webp',
-  './images/patentes/zodiaco-03.webp',
-  './images/patentes/zodiaco-04.webp',
-  './images/patentes/zodiaco-05.webp',
-  './images/patentes/zodiaco-06.webp',
-  './images/patentes/zodiaco-07.webp',
-  './images/patentes/zodiaco-08.webp',
-  './images/patentes/zodiaco-09.webp',
-  './images/patentes/zodiaco-10.webp',
-  './images/patentes/thundercats-01.webp',
-  './images/patentes/thundercats-02.webp',
-  './images/patentes/thundercats-03.webp',
-  './images/patentes/thundercats-04.webp',
-  './images/patentes/thundercats-05.webp',
-  './images/patentes/thundercats-06.webp',
-  './images/patentes/thundercats-07.webp',
-  './images/patentes/thundercats-08.webp',
-  './images/patentes/thundercats-09.webp',
-  './images/patentes/thundercats-10.webp',
-  './images/patentes/office-01.webp',
-  './images/patentes/office-02.webp',
-  './images/patentes/office-03.webp',
-  './images/patentes/office-04.webp',
-  './images/patentes/office-05.webp',
-  './images/patentes/office-06.webp',
-  './images/patentes/office-07.webp',
-  './images/patentes/office-08.webp',
-  './images/patentes/office-09.webp',
-  './images/patentes/office-10.webp',
-  './images/patentes/avatar-01.webp',
-  './images/patentes/avatar-02.webp',
-  './images/patentes/avatar-03.webp',
-  './images/patentes/avatar-04.webp',
-  './images/patentes/avatar-05.webp',
-  './images/patentes/avatar-06.webp',
-  './images/patentes/avatar-07.webp',
-  './images/patentes/avatar-08.webp',
-  './images/patentes/avatar-09.webp',
-  './images/patentes/avatar-10.webp',
-  './images/patentes/vila-01.webp',
-  './images/patentes/vila-02.webp',
-  './images/patentes/vila-03.webp',
-  './images/patentes/vila-04.webp',
-  './images/patentes/vila-05.webp',
-  './images/patentes/vila-06.webp',
-  './images/patentes/vila-07.webp',
-  './images/patentes/vila-08.webp',
-  './images/patentes/vila-09.webp',
-  './images/patentes/vila-10.webp',
-  './images/patentes/esgoto-01.webp',
-  './images/patentes/esgoto-02.webp',
-  './images/patentes/esgoto-03.webp',
-  './images/patentes/esgoto-04.webp',
-  './images/patentes/esgoto-05.webp',
-  './images/patentes/esgoto-06.webp',
-  './images/patentes/esgoto-07.webp',
-  './images/patentes/esgoto-08.webp',
-  './images/patentes/esgoto-09.webp',
-  './images/patentes/esgoto-10.webp',
-  './images/patentes/springfield-01.webp',
-  './images/patentes/springfield-02.webp',
-  './images/patentes/springfield-03.webp',
-  './images/patentes/springfield-04.webp',
-  './images/patentes/springfield-05.webp',
-  './images/patentes/springfield-06.webp',
-  './images/patentes/springfield-07.webp',
-  './images/patentes/springfield-08.webp',
-  './images/patentes/springfield-09.webp',
-  './images/patentes/springfield-10.webp',
-  './images/patentes/caverna-01.webp',
-  './images/patentes/caverna-02.webp',
-  './images/patentes/caverna-03.webp',
-  './images/patentes/caverna-04.webp',
-  './images/patentes/caverna-05.webp',
-  './images/patentes/caverna-06.webp',
-  './images/patentes/caverna-07.webp',
-  './images/patentes/caverna-08.webp',
-  './images/patentes/caverna-09.webp',
-  './images/patentes/caverna-10.webp',
-  './images/bosses/reserva/index.json',
-  './images/badges/primeiro-sangue.webp',
-  './images/badges/ofensiva-semanal.webp',
-  './images/badges/mover-titan.webp',
-  './images/badges/cacador-de-prs.webp',
-  './images/badges/maratonista.webp',
-  './images/badges/tanque-de-guerra.webp',
-  './images/badges/berzerker-master.webp',
-  './images/badges/cacador-de-chefoes.webp',
-  './images/badges/primeiro-deload.webp',
-  './images/badges/semana-completa.webp',
-  './images/badges/colecionador.webp',
-  './images/badges/mestre-dos-chefoes.webp',
-  './images/badges/mes-de-ferro.webp',
-  './images/badges/corredor.webp',
-  './images/badges/sequencia-de-aco.webp',
-  './images/badges/nivel-10.webp',
+  './images/bosses/reserva/index.json'
 ];
 const EXTERNAL = [
   'https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;900&family=Oswald:wght@500;600;700&family=Teko:wght@500;600;700&display=swap'
 ];
+
+const ehMidia = url => /\.(webp|png|jpe?g|gif|svg|ico|woff2?)$/i.test(new URL(url, location.href).pathname);
+const doCore = url => CORE.some(p => new URL(p, location.href).href === new URL(url, location.href).href);
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {
@@ -479,12 +62,46 @@ self.addEventListener('install', e => {
 
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    const midia = await caches.open(MIDIA);
+    const antigos = (await caches.keys()).filter(k => k !== CACHE && k !== MIDIA);
+    // Versões anteriores guardavam as imagens junto do app: elas passam para o cache de mídia antes da limpeza.
+    for (const k of antigos.filter(n => n.startsWith('berzerker-'))) {
+      try { await copiarMidia(await caches.open(k), midia); }
+      catch (_) { /* a imagem é baixada de novo quando for vista */ }
+    }
+    try { await descartarImagensAlteradas(midia); } catch (_) { /* sem a lista: mantém tudo */ }
+    for (const k of antigos) await caches.delete(k);
     await self.clients.claim();
   })());
 });
 
-async function networkFirst(req) {
+async function copiarMidia(origem, destino) {
+  for (const req of await origem.keys()) {
+    if (!ehMidia(req.url) || doCore(req.url) || await destino.match(req, { ignoreVary: true })) continue;
+    const res = await origem.match(req);
+    if (res && res.ok) await destino.put(req, res);
+  }
+}
+
+// Como o cache de imagens não é apagado, a publicação gera imagens.json (arquivo → começo do SHA-1,
+// ver scripts/build-site.sh) e aqui saem somente as imagens que mudaram ou foram removidas.
+async function descartarImagensAlteradas(midia) {
+  const lista = await fetch('./imagens.json', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+  if (!lista) return;
+  const base = new URL('./', location.href).href;
+  for (const req of await midia.keys()) {
+    if (!req.url.startsWith(base + 'images/')) continue;
+    const esperado = lista[req.url.slice(base.length)];
+    if (esperado) {
+      const dados = await (await midia.match(req)).arrayBuffer();
+      const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', dados)), b => b.toString(16).padStart(2, '0')).join('');
+      if (hash.startsWith(esperado)) continue;
+    }
+    await midia.delete(req);
+  }
+}
+
+async function redePrimeiro(req) {
   const c = await caches.open(CACHE);
   try {
     const ctrl = new AbortController();
@@ -499,13 +116,17 @@ async function networkFirst(req) {
   }
 }
 
-async function cacheFirst(req) {
-  const c = await caches.open(CACHE);
-  const hit = await c.match(req);
-  if (hit) return hit;
+async function cachePrimeiro(req) {
+  const midia = await caches.open(MIDIA);
+  const c = await caches.open(CACHE);                       // ícones ficam no CORE
+  const salvo = (await midia.match(req, { ignoreVary: true })) || (await c.match(req));
+  if (salvo) return salvo;
   try {
-    const res = await fetch(req);
-    if (res.ok || res.type === 'opaque') c.put(req, res.clone());
+    // 'no-cache' confere com o servidor, para não guardar uma cópia velha do cache HTTP.
+    const res = await (new URL(req.url).origin === location.origin ? fetch(req, { cache: 'no-cache' }) : fetch(req));
+    // Permanente só imagem/fonte com resposta legível; o resto (inclusive resposta opaca) fica no cache da versão.
+    if (res.ok && ehMidia(req.url)) midia.put(req, res.clone()).catch(() => {});
+    else if (res.ok || res.type === 'opaque') c.put(req, res.clone()).catch(() => {});
     return res;
   } catch (_) { return Response.error(); }
 }
@@ -513,5 +134,14 @@ async function cacheFirst(req) {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
-  e.respondWith(new URL(req.url).origin === location.origin ? networkFirst(req) : cacheFirst(req));
+  const doApp = new URL(req.url).origin === location.origin;
+  e.respondWith(doApp && !ehMidia(req.url) ? redePrimeiro(req) : cachePrimeiro(req));
+});
+
+// 1ª visita: o que a página carregou antes de o service worker assumir é guardado agora.
+self.addEventListener('message', e => {
+  const urls = e.data && e.data.guardar;
+  if (!Array.isArray(urls)) return;
+  e.waitUntil(Promise.allSettled(urls.filter(u => ehMidia(u) && !doCore(u))
+    .map(u => cachePrimeiro(new Request(u, { mode: 'cors', credentials: 'omit' })))));
 });

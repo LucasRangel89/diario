@@ -25,7 +25,7 @@ import { parseCSVRows, isObjetoSimples, validarBackupJSON, buildBackupPayload } 
 import { logsForTheme, saveLogsToStorage, saveWorkoutsToStorage, saveSettings, saveGameState, saveStoryState, defaultTests, emptyThemeGameSave, parseStoredObject, migrateLog, normalizeSavedWorkouts, isoWeekDateRange, seasonsDoTema, deloadWeeksEfetivos, snapshotStoryBgDataURL } from './persistencia.js';
 import { renderSession, toggleSessionUnit, appendSessionExtra, updateSessionExtraHint, moveSessionUnit, showWarmupFor, showPlatesFor, registerSessionUnit, timerRemainingMs, updateSessionTimerDisplay, addSessionTimer, toggleSessionTimer, tickSessionTimer, vibrate, playBeepSound, spawnDamageFloat, normalizeBisets, pairLink, toggleDraftBiset, getAnimalRankForSession } from './sessao.js';
 import { initStorageMigration, renderStorageStatus, seedInitialMockData } from './config.js';
-import { DEFAULT_BOSS_PORTRAITS, bossPortraitSrc, resolvePortraitSrc, hydratePortraitBlobs, _bossImgCache, getBossImg, renderBossBattleUI, BOSS_LIGHTBOX_ID, bossLightboxIdx, bossStatusLabel, bossStatusClass, bossPortraitDownloadName, openBossLightbox, closeBossLightbox, navBossLightbox, renderBossLightbox, uploadBossPortrait, reservaManifest, reservaBossId, loadReservaManifest, reservaGroups, selectReservaBoss, applyReservaPortrait, resetBossPortraitToDefault, renderReservaStudio } from './boss.js';
+import { DEFAULT_BOSS_PORTRAITS, bossPortraitSrc, resolvePortraitSrc, hydratePortraitBlobs, _bossImgCache, getBossImg, renderBossBattleUI, updateBossDamage, BOSS_LIGHTBOX_ID, bossLightboxIdx, bossStatusLabel, bossStatusClass, bossPortraitDownloadName, openBossLightbox, closeBossLightbox, navBossLightbox, renderBossLightbox, uploadBossPortrait, reservaManifest, reservaBossId, loadReservaManifest, reservaGroups, selectReservaBoss, applyReservaPortrait, resetBossPortraitToDefault, renderReservaStudio } from './boss.js';
 import { updateTypeHint, onTypeChange, flashAutofill, suggestSessaoFor, onLogExerciseChange, toggleSetMode, renderSetRows, readSetRows, addSetRow, removeSetRow, initSetEditor, fieldsHTML, readFields, snapshotDrafts, findLastPerformance, lastPerformanceHTML, repeatLastPerformance, handleAddLog, _lastLogId, newLogId, editLog, saveEditedLog, handleFilterDateChange, getFilteredLogs, renderLogsTable, renderRecoveryMap, prefillMuscleFromMap, renderDaySuggestion, registerCorrida } from './registro.js';
 /* ============================================================
    DIÁRIO DE CARGAS — núcleo do app (estado, sessão, UI, dados)
@@ -522,7 +522,7 @@ function loadStoredData() {
                     if (!blob) return;
                     const url = URL.createObjectURL(blob);
                     const img = new Image();
-                    img.onload = () => { img.storyDate = st.bgDate || null; customBgImageData = img; generateStoryCard(); };
+                    img.onload = () => { img.storyDate = st.bgDate || null; customBgImageData = img; if (activeTab === 'story') generateStoryCard(); };
                     img.src = url;
                 }).catch(() => {});
             } else if (st.bgImageData) {
@@ -532,7 +532,7 @@ function loadStoredData() {
                 img.onload = () => {
                     img.storyDate = st.bgDate || null;
                     customBgImageData = img;
-                    generateStoryCard();
+                    if (activeTab === 'story') generateStoryCard();
                     (async () => {
                         try {
                             if (window.storage && typeof window.storage.compressImage === 'function' && typeof window.storage.saveBlob === 'function') {
@@ -665,7 +665,23 @@ function computeXPCtx(upto) {
     return computeGlobalXPCtx(upto);
 }
 
+// O XP global varre o histórico várias vezes e a mesma atualização de tela o pede repetidamente.
+// O resultado é reaproveitado enquanto nada do que entra na conta mudar (a entrada é comparada
+// inteira, então não depende de lembrar de invalidar nas gravações).
+let xpGlobalGuardado = { entrada: null, porCorte: new Map() };
 function computeGlobalXPCtx(upto) {
+    const saves = Object.keys(THEMES).map(id => ensureThemeGameSave(id));
+    // "Até hoje" e "tudo" dão no mesmo quando não há nada com data futura.
+    const corte = upto && (logs.some(l => l && l.date > upto) || saves.some(save => (save.deloadRestDays || []).some(d => d > upto))) ? upto : undefined;
+    const entrada = JSON.stringify([activeGameThemeId, userBodyweight, deloadWeeks, seasons, getCustomExercises(),
+        saves.map(save => [save.seasons, save.missionsXpTotal, save.deloadRestDays, save.bossProgress]), logs]);
+    if (entrada !== xpGlobalGuardado.entrada) xpGlobalGuardado = { entrada, porCorte: new Map() };
+    let resultado = xpGlobalGuardado.porCorte.get(corte);
+    if (!resultado) xpGlobalGuardado.porCorte.set(corte, resultado = calcularXPGlobal(corte));
+    return resultado;
+}
+
+function calcularXPGlobal(upto) {
     // XP de treino e cardio percorre o histórico completo exatamente uma vez,
     // sem depender do tema escolhido quando o registro foi criado.
     const allLogs = logs.filter(log => log && log.date && (!upto || log.date <= upto));
@@ -970,6 +986,7 @@ function switchTab(tab) {
     if (tab === 'corridas') renderRunsTab();
     if (tab === 'boss') { renderBossBattleUI(); renderMissions(); renderSeason(); }
     if (tab === 'story') generateStoryCard();
+    if (tab === 'calcs') { calculate1RM(); renderWarmupCalculator(); }
     if (tab === 'stats') { renderBadgesAndStreak(); initVolumeChart(); renderExerciseChart(); renderWeeklySetsChart(); renderTests(); }
     if (tab === 'config') { renderBackupReminder(); renderStorageStatus(); }
 }
@@ -1046,7 +1063,7 @@ function endSession() {
         updateSessionExtraHint();
         renderDaySuggestion();
         renderRecoveryMap();
-        if (document.getElementById('builder-week-gaps')) renderWeekGaps();
+        if (activeTab === 'montador') renderWeekGaps();
         alertModal('💪 Treino finalizado! O mapa de fadiga e a sugestão do próximo treino já foram atualizados.');
     };
     if (remaining > 0) {
@@ -1557,9 +1574,25 @@ const BADGE_ART = Object.freeze(Object.fromEntries([
 ].map(slug => [slug, `images/badges/${slug}.webp`])));
 
 // ============================ GRÁFICOS ============================
+// Chart.js só é baixado quando um gráfico vai ser desenhado. Sem ele, comChart agenda o
+// redesenho para depois do carregamento e devolve false.
+let chartCarregando = null;
+function comChart(redesenhar) {
+    if (typeof Chart !== 'undefined') return true;
+    chartCarregando = chartCarregando || new Promise((ok, erro) => {
+        const script = document.createElement('script');
+        script.src = 'vendor/chart.umd.js';
+        script.onload = ok;
+        script.onerror = () => { chartCarregando = null; script.remove(); erro(); };
+        document.head.appendChild(script);
+    });
+    chartCarregando.then(redesenhar, () => { });
+    return false;
+}
+
 function initVolumeChart() {
     const canvas = document.getElementById('volumeChart');
-    if (!canvas || typeof Chart === 'undefined') return;
+    if (!canvas || !comChart(initVolumeChart)) return;
     const dateMap = {};
     logs.forEach(l => {
         const ton = logVolumeKg(l, userBodyweight) / 1000;
@@ -1594,12 +1627,13 @@ function initVolumeChart() {
 function renderExerciseChart() {
     const select = document.getElementById('ex-chart-select');
     const canvas = document.getElementById('exChart');
-    if (!select || !canvas || typeof Chart === 'undefined') return;
+    if (!select || !canvas) return;
 
     const names = [...new Set(logs.filter(l => l.kind === 'peso' && l.type !== 'isometria').map(l => l.exercise))].sort();
     const current = select.value;
     select.innerHTML = names.map(n => `<option value="${escapeHtml(n)}"${n === current ? ' selected' : ''}>${escapeHtml(n)}</option>`).join('');
     const chosen = select.value || names[0];
+    if (!comChart(renderExerciseChart)) return;   // o seletor já fica preenchido
     if (!chosen) {
         if (exChartInstance) exChartInstance.destroy();
         return;
@@ -1649,7 +1683,7 @@ function renderExerciseChart() {
 
 function renderWeeklySetsChart() {
     const canvas = document.getElementById('setsChart');
-    if (!canvas || typeof Chart === 'undefined') return;
+    if (!canvas || !comChart(renderWeeklySetsChart)) return;
 
     // Séries por grupo nas últimas 8 semanas (seg–dom)
     const weeks = [];
@@ -1843,7 +1877,7 @@ async function applyImportedBackup(parsed) {
                 safeStorage.set(STORAGE_KEY_STORY, JSON.stringify({ bgBlob: '1', bgDate: isoDataValida(parsed.storyBgDate) ? parsed.storyBgDate : null, bgImageData: null }));
                 const img = new Image();
                 img.storyDate = isoDataValida(parsed.storyBgDate) ? parsed.storyBgDate : null;
-                img.onload = () => { customBgImageData = img; generateStoryCard(); };
+                img.onload = () => { customBgImageData = img; if (activeTab === 'story') generateStoryCard(); };
                 img.src = URL.createObjectURL(blob);
             } catch (e) { imagensNaoSalvas++; }
         }
@@ -1956,29 +1990,29 @@ function startDateWatcher() {
             updateSummaryMetrics();
         }
         renderRecoveryMap();
-        renderBadgesAndStreak();
-        renderMissions();
+        if (activeTab === 'stats') renderBadgesAndStreak();
+        if (activeTab === 'boss') renderMissions();
         renderSeason();
         alertModal('🌙 Virou o dia! Mapa de fadiga e missões atualizados.');
     }, 30000);
 }
 
 // ============================ REFRESH TOTAL ============================
+// Atualiza a tela principal e a aba aberta; as demais são desenhadas pelo switchTab quando
+// abrirem. renderSeason roda sempre, porque inicia e conclui temporada.
 function refreshAll() {
     renderLogsTable();
     updateSummaryMetrics();
     renderRecoveryMap();
-    renderBossBattleUI();
+    if (activeTab === 'boss') renderBossBattleUI(); else updateBossDamage();
     renderDaySuggestion();
-    renderMissions();
+    if (activeTab === 'boss') renderMissions();
     renderSeason();
-    generateStoryCard();
-    renderBadgesAndStreak();
-    initVolumeChart();
     updateExerciseSuggestions();
-    if (document.getElementById('builder-week-gaps')) renderWeekGaps();
-    if (document.getElementById('tests-container')) renderTests();
-    if (document.getElementById('history-content')) renderHistory();
+    if (activeTab === 'story') generateStoryCard();
+    if (activeTab === 'stats') { renderBadgesAndStreak(); initVolumeChart(); renderTests(); }
+    if (activeTab === 'montador') renderWeekGaps();
+    if (activeTab === 'historico') renderHistory();
     if (activeTab === 'corridas') renderRunsTab();
 }
 
@@ -2026,22 +2060,12 @@ window.onload = function () {
     renderLogsTable();
     updateSummaryMetrics();
     renderRecoveryMap();
-    renderBossBattleUI();
+    // Na abertura só a tela principal é desenhada; cada aba é montada pelo switchTab ao abrir.
+    updateBossDamage();
     renderDaySuggestion();
-    renderMissions();
     renderSeason();
-    generateStoryCard();
-    calculate1RM();
-    renderWarmupCalculator();
-    renderBadgesAndStreak();
-    initVolumeChart();
-    renderDraftList();
     updateSaveButton();
-    renderSavedWorkouts();
-    renderWeekGaps();
-    renderBackupReminder();
     updateTypeHint();
-    renderHistory();
 
     startDateWatcher();
 
@@ -2360,6 +2384,7 @@ window.onload = function () {
     badgeArtFallback,
     bestWeekWorkouts,
     renderBadgesAndStreak,
+    comChart,
     initVolumeChart,
     renderExerciseChart,
     renderWeeklySetsChart,
@@ -2386,4 +2411,4 @@ window.onload = function () {
     g.registerDiarioActions(actionFns);
     g.__diarioExportFiles = Object.assign(g.__diarioExportFiles || {}, { "js/app.js": Object.keys(exports_).length });
 })(typeof window !== 'undefined' ? window : globalThis);
-export { logs, savedWorkouts, draftExercises, editingWorkoutId, activeSession, userBodyweight, customBgImageData, volumeChartInstance, exChartInstance, setsChartInstance, weightLog, histVolChartInstance, settings, deloadWeeks, missionsXpTotal, missionsClaimed, tests, seasons, bossPortraits, portraitObjectURLs, STORY_BG_BLOB_KEY, themeGameSaves, activeGameThemeId, selectedStoryBossId, THEME, BOSSES, ANIMAL_RANKS, lastRankLevel, timer, wakeLock, lastKnownTodayISO, lastBackupAt, setEditorState, STORAGE_KEY_LOGS, STORAGE_KEY_BW, STORAGE_KEY_WORKOUTS, STORAGE_KEY_SEEDED, STORAGE_KEY_SETTINGS, STORAGE_KEY_GAME, STORAGE_KEY_THEME_GAMES, STORAGE_KEY_GAME_SHARED, STORAGE_KEY_STORY, STORAGE_KEY_BACKUP, safeStorage, saveBlobChecked, notifyBlobFailure, mensagemImagemSalva, TECHNIQUES, NEXT_GOALS, INP, LBL, MUSCLE_OPTIONS, NAV_GROUPS, activeNavGroup, activeTab, THEME_ICONS, THEME_IDS_LIST, THEME_ICON_IMGS, THEME_CARD_BGS, TAILWIND_SPACING_PX, imgSizeAttrs, themeIconImg, rankEmblemSrc, rankEmblemImg, _cardImgCache, getCardImg, drawCoverImg, STORY_CARD_STYLES, toLocalISO, getTodayLocalISO, formatDateBR, formatShortBR, updateHeaderDate, escapeHtml, setLogs, setSavedWorkouts, setUserBodyweight, setWeightLog, setHistVolChartInstance, closeElementById, hideElementById, fmtN, alertModal, confirmModal, shakeElement, migrateLog, normalizeSavedWorkouts, parseStoredObject, emptyThemeGameSave, ensureThemeGameSave, restoreActiveThemeGameSave, isoWeekDateRange, seasonsDoTema, deloadWeeksEfetivos, ensureDeloadRestAwards, loadGameProgressFromStorage, loadStoredData, logsForTheme, saveLogsToStorage, saveWorkoutsToStorage, saveSettings, saveGameState, saveStoryState, snapshotStoryBgDataURL, defaultTests, loadWorkoutsFromStorage, saveBodyweight, saveTrainingSettings, saveWeeklySeriesRanges, toggleDeloadWeek, updateStoryThemeInfo, applyTheme, changeGameTheme, computeThemeXPCtx, computeXPCtx, computeGlobalXPCtx, getGlobalXPTotal, themeRankList, themeConfirmationName, requestGameThemeChange, showThemeGallery, checkRankUp, showRanksModal, renderRunsTab, renderNavigation, selectNavGroup, switchTab, initStorageMigration, renderStorageStatus, seedInitialMockData, updateTypeHint, onTypeChange, flashAutofill, suggestSessaoFor, onLogExerciseChange, toggleSetMode, renderSetRows, readSetRows, addSetRow, removeSetRow, initSetEditor, fieldsHTML, readFields, snapshotDrafts, findLastPerformance, lastPerformanceHTML, repeatLastPerformance, handleAddLog, _lastLogId, newLogId, editLog, saveEditedLog, deleteLog, handleFilterDateChange, getFilteredLogs, renderLogsTable, renderRecoveryMap, prefillMuscleFromMap, renderDaySuggestion, registerCorrida, startSession, renderSession, toggleSessionUnit, appendSessionExtra, updateSessionExtraHint, moveSessionUnit, showWarmupFor, showPlatesFor, registerSessionUnit, endSession, timerRemainingMs, updateSessionTimerDisplay, addSessionTimer, toggleSessionTimer, tickSessionTimer, stopSessionTimer, vibrate, playBeepSound, acquireWakeLock, releaseWakeLock, spawnDamageFloat, normalizeBisets, pairLink, toggleDraftBiset, updateExerciseSuggestions, onWbExerciseChange, addExerciseToDraft, removeDraftExercise, moveDraftExercise, applySuggestedOrder, renderWeekGaps, renderDraftList, updateSaveButton, saveWorkout, clearDraft, editWorkout, deleteWorkout, renderSavedWorkouts, getAnimalRankForSession, updateHeaderChrome, updateSummaryMetrics, DEFAULT_BOSS_PORTRAITS, bossPortraitSrc, resolvePortraitSrc, hydratePortraitBlobs, _bossImgCache, getBossImg, renderBossBattleUI, BOSS_LIGHTBOX_ID, bossLightboxIdx, bossStatusLabel, bossStatusClass, bossPortraitDownloadName, openBossLightbox, closeBossLightbox, navBossLightbox, renderBossLightbox, OVERLAY_CLOSE_ORDER, closeTopOverlay, uploadBossPortrait, reservaManifest, reservaBossId, loadReservaManifest, reservaGroups, selectReservaBoss, applyReservaPortrait, resetBossPortraitToDefault, renderReservaStudio, renderMissions, claimMissions, renderSeason, finishSeasonNow, handleBgImageUpload, removeBgImage, wrapCanvasText, canvasMeasure, drawThemedFrame, drawThemedFrameArt, _fontsRedrawScheduled, withWebFonts, generateStoryCard, downloadStoryCard, openBossDefeatCard, generateBossDefeatCard, downloadBossDefeatCard, calculate1RM, renderWarmupCalculator, calculateWarmupFromForm, calculatePlatesFromForm, calculatePlatesQuick, weeklyStreakInfo, BADGE_ART, badgeArtSrc, badgeArtImg, badgeArtFallback, bestWeekWorkouts, renderBadgesAndStreak, initVolumeChart, renderExerciseChart, renderWeeklySetsChart, renderTests, addTestRecord, deleteTestRecord, addCustomTest, deleteTest, parseCSVRows, buildBackupPayload, exportJSONBackup, applyImportedBackup, importJSONBackup, renderBackupReminder, clearAllData, startDateWatcher, refreshAll };
+export { logs, savedWorkouts, draftExercises, editingWorkoutId, activeSession, userBodyweight, customBgImageData, volumeChartInstance, exChartInstance, setsChartInstance, weightLog, histVolChartInstance, settings, deloadWeeks, missionsXpTotal, missionsClaimed, tests, seasons, bossPortraits, portraitObjectURLs, STORY_BG_BLOB_KEY, themeGameSaves, activeGameThemeId, selectedStoryBossId, THEME, BOSSES, ANIMAL_RANKS, lastRankLevel, timer, wakeLock, lastKnownTodayISO, lastBackupAt, setEditorState, STORAGE_KEY_LOGS, STORAGE_KEY_BW, STORAGE_KEY_WORKOUTS, STORAGE_KEY_SEEDED, STORAGE_KEY_SETTINGS, STORAGE_KEY_GAME, STORAGE_KEY_THEME_GAMES, STORAGE_KEY_GAME_SHARED, STORAGE_KEY_STORY, STORAGE_KEY_BACKUP, safeStorage, saveBlobChecked, notifyBlobFailure, mensagemImagemSalva, TECHNIQUES, NEXT_GOALS, INP, LBL, MUSCLE_OPTIONS, NAV_GROUPS, activeNavGroup, activeTab, THEME_ICONS, THEME_IDS_LIST, THEME_ICON_IMGS, THEME_CARD_BGS, TAILWIND_SPACING_PX, imgSizeAttrs, themeIconImg, rankEmblemSrc, rankEmblemImg, _cardImgCache, getCardImg, drawCoverImg, STORY_CARD_STYLES, toLocalISO, getTodayLocalISO, formatDateBR, formatShortBR, updateHeaderDate, escapeHtml, setLogs, setSavedWorkouts, setUserBodyweight, setWeightLog, setHistVolChartInstance, closeElementById, hideElementById, fmtN, alertModal, confirmModal, shakeElement, migrateLog, normalizeSavedWorkouts, parseStoredObject, emptyThemeGameSave, ensureThemeGameSave, restoreActiveThemeGameSave, isoWeekDateRange, seasonsDoTema, deloadWeeksEfetivos, ensureDeloadRestAwards, loadGameProgressFromStorage, loadStoredData, logsForTheme, saveLogsToStorage, saveWorkoutsToStorage, saveSettings, saveGameState, saveStoryState, snapshotStoryBgDataURL, defaultTests, loadWorkoutsFromStorage, saveBodyweight, saveTrainingSettings, saveWeeklySeriesRanges, toggleDeloadWeek, updateStoryThemeInfo, applyTheme, changeGameTheme, computeThemeXPCtx, computeXPCtx, computeGlobalXPCtx, getGlobalXPTotal, themeRankList, themeConfirmationName, requestGameThemeChange, showThemeGallery, checkRankUp, showRanksModal, renderRunsTab, renderNavigation, selectNavGroup, switchTab, initStorageMigration, renderStorageStatus, seedInitialMockData, updateTypeHint, onTypeChange, flashAutofill, suggestSessaoFor, onLogExerciseChange, toggleSetMode, renderSetRows, readSetRows, addSetRow, removeSetRow, initSetEditor, fieldsHTML, readFields, snapshotDrafts, findLastPerformance, lastPerformanceHTML, repeatLastPerformance, handleAddLog, _lastLogId, newLogId, editLog, saveEditedLog, deleteLog, handleFilterDateChange, getFilteredLogs, renderLogsTable, renderRecoveryMap, prefillMuscleFromMap, renderDaySuggestion, registerCorrida, startSession, renderSession, toggleSessionUnit, appendSessionExtra, updateSessionExtraHint, moveSessionUnit, showWarmupFor, showPlatesFor, registerSessionUnit, endSession, timerRemainingMs, updateSessionTimerDisplay, addSessionTimer, toggleSessionTimer, tickSessionTimer, stopSessionTimer, vibrate, playBeepSound, acquireWakeLock, releaseWakeLock, spawnDamageFloat, normalizeBisets, pairLink, toggleDraftBiset, updateExerciseSuggestions, onWbExerciseChange, addExerciseToDraft, removeDraftExercise, moveDraftExercise, applySuggestedOrder, renderWeekGaps, renderDraftList, updateSaveButton, saveWorkout, clearDraft, editWorkout, deleteWorkout, renderSavedWorkouts, getAnimalRankForSession, updateHeaderChrome, updateSummaryMetrics, DEFAULT_BOSS_PORTRAITS, bossPortraitSrc, resolvePortraitSrc, hydratePortraitBlobs, _bossImgCache, getBossImg, renderBossBattleUI, BOSS_LIGHTBOX_ID, bossLightboxIdx, bossStatusLabel, bossStatusClass, bossPortraitDownloadName, openBossLightbox, closeBossLightbox, navBossLightbox, renderBossLightbox, OVERLAY_CLOSE_ORDER, closeTopOverlay, uploadBossPortrait, reservaManifest, reservaBossId, loadReservaManifest, reservaGroups, selectReservaBoss, applyReservaPortrait, resetBossPortraitToDefault, renderReservaStudio, renderMissions, claimMissions, renderSeason, finishSeasonNow, handleBgImageUpload, removeBgImage, wrapCanvasText, canvasMeasure, drawThemedFrame, drawThemedFrameArt, _fontsRedrawScheduled, withWebFonts, generateStoryCard, downloadStoryCard, openBossDefeatCard, generateBossDefeatCard, downloadBossDefeatCard, calculate1RM, renderWarmupCalculator, calculateWarmupFromForm, calculatePlatesFromForm, calculatePlatesQuick, weeklyStreakInfo, BADGE_ART, badgeArtSrc, badgeArtImg, badgeArtFallback, bestWeekWorkouts, renderBadgesAndStreak, comChart, initVolumeChart, renderExerciseChart, renderWeeklySetsChart, renderTests, addTestRecord, deleteTestRecord, addCustomTest, deleteTest, parseCSVRows, buildBackupPayload, exportJSONBackup, applyImportedBackup, importJSONBackup, renderBackupReminder, clearAllData, startDateWatcher, refreshAll };

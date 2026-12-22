@@ -12,8 +12,8 @@
    ============================================================ */
 
 import { computeBossProgress, isoWeekKey, isoWeekRange, rankFromXP } from './gamificacao.js';
-import { epleySeValido, formatPlates, logVolumeKg } from './catalogo.js';
-import { BADGE_ART, BOSSES, INP, THEME, activeGameThemeId, alertModal, computeThemeXPCtx, deloadWeeks, escapeHtml, formatShortBR, getAnimalRankForSession, getTodayLocalISO, logs, logsForTheme, saveGameState, settings, tests, themeGameSaves, themeRankList, toLocalISO, userBodyweight } from './app.js';
+import { MUSCLE_WEIGHT, epleySeValido, formatPlates, logVolumeKg } from './catalogo.js';
+import { BADGE_ART, BOSSES, INP, THEME, activeGameThemeId, alertModal, computeThemeXPCtx, deloadWeeks, escapeHtml, formatShortBR, getTodayLocalISO, logs, logsForTheme, saveGameState, settings, tests, themeGameSaves, themeRankList, toLocalISO, userBodyweight } from './app.js';
 
 
 
@@ -142,6 +142,15 @@ function bestWeekWorkouts() {
     });
     return Object.values(perWeek).reduce((m, s) => Math.max(m, s.size), 0);
 }
+// Selo Tanque de Guerra: algum dia com volume (ponderado por grupo) de N× o peso corporal.
+// Mesma conta de relativeRatio em getAnimalRankForSession, somando cada dia uma vez só.
+function algumDiaComRazaoDe(razao) {
+    if (!(userBodyweight > 0)) return false;
+    const porDia = new Map();
+    logs.forEach(l => porDia.set(l.date, (porDia.get(l.date) || 0) + logVolumeKg(l, userBodyweight) * (MUSCLE_WEIGHT[l.muscle] ?? 1)));
+    return [...porDia.values()].some(kg => kg / userBodyweight >= razao);
+}
+
 function renderBadgesAndStreak() {
     const ws = weeklyStreakInfo();
     const streakEl = document.getElementById('stat-streak-days');
@@ -168,7 +177,7 @@ function renderBadgesAndStreak() {
         { slug: 'mover-titan', title: 'Mover Titan', desc: '10+ Toneladas Acumuladas', unlocked: totalTon >= 10, icon: '🐘' },
         { slug: 'cacador-de-prs', title: 'Caçador de PRs', desc: '5+ Recordes Pessoais', unlocked: totalPRs >= 5, icon: '🏆' },
         { slug: 'maratonista', title: 'Maratonista', desc: '10+ km registrados', unlocked: totalKm >= 10, icon: '🏃' },
-        { slug: 'tanque-de-guerra', title: 'Tanque de Guerra', desc: 'Razão > 50x Peso Corporal', unlocked: logs.some(l => getAnimalRankForSession(l.date).relativeRatio >= 50), icon: '🛡️' },
+        { slug: 'tanque-de-guerra', title: 'Tanque de Guerra', desc: 'Razão > 50x Peso Corporal', unlocked: algumDiaComRazaoDe(50), icon: '🛡️' },
         { slug: 'berzerker-master', title: 'Berzerker Master', desc: '50+ Treinos Registrados', unlocked: uniqueDates.length >= 50, icon: '⚡' },
         { slug: 'cacador-de-chefoes', title: 'Caçador de Chefões', desc: '3+ Chefões Derrotados', unlocked: defeatedCount >= 3, icon: '👑' },
         { slug: 'primeiro-deload', title: 'Primeiro Deload', desc: '1ª semana de deload marcada', unlocked: deloadWeeks.length >= 1, icon: '🌙' },

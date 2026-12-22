@@ -29,11 +29,18 @@ class FakeRequest {
     constructor(url, init = {}) { this.url = new URL(String(url && url.url ? url.url : url), BASE).href; this.method = init.method || (url && url.method) || 'GET'; this.mode = init.mode || (url && url.mode) || 'cors'; }
 }
 class FakeResponse {
-    constructor(body = 'ok', { status = 200, type = 'basic' } = {}) { this.body = body; this.status = status; this.ok = status >= 200 && status < 300; this.type = type; }
-    clone() { return new FakeResponse(this.body, { status: this.status, type: this.type }); }
+    constructor(body = 'ok', { status = 200, type = 'basic', contentType } = {}) {
+        this.body = body; this.status = status; this.ok = status >= 200 && status < 300; this.type = type;
+        this.contentType = contentType || (String(body).endsWith('.webp') ? 'image/webp' : 'text/plain');
+        this.headers = { get: nome => (nome.toLowerCase() === 'content-type' ? this.contentType : null) };
+    }
+    clone() { return new FakeResponse(this.body, { status: this.status, type: this.type, contentType: this.contentType }); }
+    async json() { return JSON.parse(this.body); }
+    async arrayBuffer() { return new TextEncoder().encode(String(this.body)).buffer; }
     static error() { return new FakeResponse('', { status: 0, type: 'error' }); }
 }
 let netDown = false;
+let imagensJson = null;            // lista que o build publica (scripts/build-site.sh)
 const netFailUrls = new Set();     // URLs que falham (404) na rede
 const netLog = [];
 async function fakeFetch(req) {
@@ -42,6 +49,7 @@ async function fakeFetch(req) {
     if (netDown) throw new TypeError('offline');
     if (netFailUrls.has(r.url)) return new FakeResponse('nf', { status: 404 });
     if (r.mode === 'no-cors') return new FakeResponse('opaque', { status: 0, type: 'opaque' });
+    if (r.url.endsWith('/imagens.json')) return imagensJson ? new FakeResponse(imagensJson) : new FakeResponse('nf', { status: 404 });
     return new FakeResponse('net:' + r.url);
 }
 class FakeCache {
@@ -54,6 +62,8 @@ class FakeCache {
         if (opts.ignoreSearch) { const sem = k.split('?')[0]; for (const [kk, v] of this.m) if (kk.split('?')[0] === sem) return v; }
         return undefined;
     }
+    async keys() { return [...this.m.keys()].map(u => new FakeRequest(u)); }
+    async delete(req) { return this.m.delete(this.key(req)); }
     async addAll(list) {
         for (const u of list) {
             const r = await fakeFetch(new FakeRequest(u));
@@ -65,6 +75,7 @@ class FakeCache {
 class FakeCaches {
     constructor() { this.store = new Map(); }
     async open(name) { if (!this.store.has(name)) this.store.set(name, new FakeCache()); return this.store.get(name); }
+    async match(req) { for (const c of this.store.values()) { const r = await c.match(req); if (r) return r; } return undefined; }
     async keys() { return [...this.store.keys()]; }
     async delete(name) { return this.store.delete(name); }
 }
@@ -82,13 +93,14 @@ function carregarSW(extra = {}) {
     };
     const ctx = vm.createContext({
         self, caches, clients, location: new URL('sw.js', BASE), Request: FakeRequest, Response: FakeResponse,
-        fetch: fakeFetch, URL, AbortController, setTimeout, clearTimeout, console, Promise, ...extra
+        fetch: fakeFetch, URL, AbortController, crypto: require('crypto').webcrypto, setTimeout, clearTimeout, console, Promise, ...extra
     });
     vm.runInContext(SW_SRC, ctx, { filename: 'sw.js' });
     return {
         listeners, caches, clients, ctx,
         get skipWaitingCalls() { return skipWaiting; },
-        CORE: vm.runInContext('CORE', ctx), CACHE: vm.runInContext('CACHE', ctx), EXTERNAL: vm.runInContext('EXTERNAL', ctx)
+        CORE: vm.runInContext('CORE', ctx), CACHE: vm.runInContext('CACHE', ctx), MIDIA: vm.runInContext('MIDIA', ctx),
+        EXTERNAL: vm.runInContext('EXTERNAL', ctx)
     };
 }
 // Dispara um evento de ciclo de vida e aguarda todas as promessas de waitUntil.
@@ -116,23 +128,17 @@ async function disparaFetch(sw, url, { method = 'GET', mode = 'cors' } = {}) {
     check('sw.js compila (node --check equivalente)', sintaxeOk, sintaxeErr);
 
     const sw = carregarSW();
-    check('CORE e VERSION carregam sem erro', Array.isArray(sw.CORE) && sw.CORE.length > 100, sw.CORE && sw.CORE.length);
+    check('CORE e VERSION carregam sem erro', Array.isArray(sw.CORE) && sw.CORE.length > 0 && !!sw.CACHE, sw.CORE && sw.CORE.length);
     const dup = sw.CORE.filter((x, i) => sw.CORE.indexOf(x) !== i);
     check('CORE sem entradas duplicadas', dup.length === 0, dup);
     check('todo caminho de CORE é relativo "./"', sw.CORE.every(p => p.startsWith('./')), sw.CORE.filter(p => !p.startsWith('./')));
     const ausentes = sw.CORE.filter(p => p !== './' && !fs.existsSync(path.join(REPO, p.slice(2))));
     check('todo arquivo de CORE existe no repositório', ausentes.length === 0, ausentes);
-    // Regressão: as conquistas estavam sem vírgula no array (SyntaxError que derrubava o SW inteiro).
-    const badgesDisco = fs.readdirSync(path.join(REPO, 'images', 'badges')).filter(f => f.endsWith('.webp')).map(f => './images/badges/' + f);
-    check('todas as conquistas (badges) do disco estão no CORE', badgesDisco.length > 0 && badgesDisco.every(b => sw.CORE.includes(b)), badgesDisco.filter(b => !sw.CORE.includes(b)));
-    // B5/D8: exatamente as imagens de patentes e cards previstas entram no precache.
-    const patentesDisco = fs.readdirSync(path.join(REPO, 'images', 'patentes')).filter(f => f.endsWith('.webp')).sort().map(f => './images/patentes/' + f);
-    const cardsDisco = fs.readdirSync(path.join(REPO, 'images', 'cards')).filter(f => f.endsWith('.webp')).sort().map(f => './images/cards/' + f);
-    const b5Disco = [...patentesDisco, ...cardsDisco];
-    const b5Bytes = b5Disco.reduce((soma, p) => soma + fs.statSync(path.join(REPO, p.slice(2))).size, 0);
-    check('B5: disco tem 170 patentes + 17 cards = 187 imagens .webp', patentesDisco.length === 170 && cardsDisco.length === 17 && b5Disco.length === 187, [patentesDisco.length, cardsDisco.length]);
-    check('B5: todas as 187 imagens de patentes/cards estão no CORE (sem extras desses diretórios)', b5Disco.every(b => sw.CORE.includes(b)) && sw.CORE.filter(p => /^\.\/images\/(patentes|cards)\//.test(p)).length === 187, sw.CORE.filter(p => /^\.\/images\/(patentes|cards)\//.test(p)).length);
-    check('B5: tamanho total das 187 imagens fica na faixa esperada (~2,8 MB)', b5Bytes > 2_700_000 && b5Bytes < 3_000_000, b5Bytes);
+    // Instalar/atualizar baixa só o essencial: nenhuma arte entra no precache (entra quando é vista).
+    const arte = sw.CORE.filter(p => p.startsWith('./images/') && p.endsWith('.webp'));
+    check('CORE não tem imagens de arte (são guardadas quando vistas)', arte.length === 0, arte.slice(0, 5));
+    const fontes = ['js', 'vendor'].flatMap(d => fs.readdirSync(path.join(REPO, d)).filter(f => /\.(js|css)$/.test(f)).map(f => `./${d}/${f}`));
+    check('todo js/ e vendor/ está no CORE (app abre offline)', ['./', './index.html', './manifest.webmanifest', ...fontes].every(p => sw.CORE.includes(p)), fontes.filter(p => !sw.CORE.includes(p)));
 
     console.log('\n== SW 2. Instalação ==');
     const r1 = await dispararCiclo(sw, 'install');
@@ -153,27 +159,27 @@ async function disparaFetch(sw, url, { method = 'GET', mode = 'cors' } = {}) {
     check('o erro de instalação nomeia o arquivo que falhou', !!motivo && String(motivo.reason && motivo.reason.message).includes(swFalha.CORE[5]), motivo && motivo.reason && motivo.reason.message);
     check('skipWaiting NÃO é chamado quando a instalação falha', swFalha.skipWaitingCalls === 0, swFalha.skipWaitingCalls);
 
-    console.log('\n== SW 3b. B5: falha num item do precache não aposenta a versão anterior; corrigida, a atualização completa ==');
+    console.log('\n== SW 3b. Falha num item do precache não aposenta a versão anterior; corrigida, a atualização completa ==');
     const swB5 = carregarSW();
     const cacheAntigo = await swB5.caches.open('berzerker-v46');
     await cacheAntigo.put('./index.html', new FakeResponse('versao-anterior'));
-    const alvoB5 = './images/patentes/classico-01.webp';
+    const alvoB5 = './js/app.js';
     netFailUrls.add(new FakeRequest(alvoB5).url);
     const rB5falha = await dispararCiclo(swB5, 'install');
-    check('B5: falha numa imagem de patente REJEITA a instalação da nova versão', rB5falha.some(x => x.status === 'rejected'), rB5falha.map(x => x.status));
-    check('B5: skipWaiting não é chamado com o precache incompleto', swB5.skipWaitingCalls === 0, swB5.skipWaitingCalls);
+    check('falha num arquivo do app REJEITA a instalação da nova versão', rB5falha.some(x => x.status === 'rejected'), rB5falha.map(x => x.status));
+    check('skipWaiting não é chamado com o precache incompleto', swB5.skipWaitingCalls === 0, swB5.skipWaitingCalls);
     // Sem ativação da versão incompleta, o cache da versão anterior segue intacto e servível.
     const nomesAposFalha = await swB5.caches.keys();
     const anterior = nomesAposFalha.includes('berzerker-v46') ? await (await swB5.caches.open('berzerker-v46')).match('./index.html') : undefined;
-    check('B5: versão anterior funcional permanece disponível após a falha', !!anterior && anterior.body === 'versao-anterior', nomesAposFalha);
+    check('versão anterior funcional permanece disponível após a falha', !!anterior && anterior.body === 'versao-anterior', nomesAposFalha);
     netFailUrls.delete(new FakeRequest(alvoB5).url);
     const rB5ok = await dispararCiclo(swB5, 'install');
     const cacheNovoB5 = await swB5.caches.open(swB5.CACHE);
-    check('B5: removida a falha, a instalação completa é aprovada', rB5ok.every(x => x.status === 'fulfilled'), rB5ok.map(x => x.status));
-    check('B5: após a recuperação, todas as 187 imagens estão no cache novo', b5Disco.every(p => cacheNovoB5.m.has(new FakeRequest(p).url)), b5Disco.filter(p => !cacheNovoB5.m.has(new FakeRequest(p).url)).slice(0, 3));
+    check('removida a falha, a instalação completa é aprovada', rB5ok.every(x => x.status === 'fulfilled'), rB5ok.map(x => x.status));
+    check('após a recuperação, o CORE inteiro está no cache novo', swB5.CORE.every(p => cacheNovoB5.m.has(new FakeRequest(p).url)));
     const rB5ativa = await dispararCiclo(swB5, 'activate');
     const nomesAposAtiva = await swB5.caches.keys();
-    check('B5: só após a instalação completa a ativação troca para a nova versão', rB5ativa.every(x => x.status === 'fulfilled') && nomesAposAtiva.includes(swB5.CACHE) && !nomesAposAtiva.includes('berzerker-v46'), nomesAposAtiva);
+    check('só após a instalação completa a ativação troca para a nova versão', rB5ativa.every(x => x.status === 'fulfilled') && nomesAposAtiva.includes(swB5.CACHE) && !nomesAposAtiva.includes('berzerker-v46'), nomesAposAtiva);
 
     console.log('\n== SW 4. Ativação limpa caches antigos ==');
     const sw4 = carregarSW();
@@ -206,6 +212,44 @@ async function disparaFetch(sw, url, { method = 'GET', mode = 'cors' } = {}) {
     const externo = await disparaFetch(sw5, 'https://fonts.googleapis.com/css2?family=Inter');
     check('externos usam cache primeiro (cacheFirst)', externo.interceptou === true);
     netDown = false;
+
+    console.log('\n== SW 5b. Imagens: guardadas quando vistas e mantidas entre versões ==');
+    const sw8 = carregarSW();
+    const foto = './images/patentes/classico-01.webp', fotoUrl = new FakeRequest(foto).url;
+    const impressao = require('crypto').createHash('sha1').update('net:' + fotoUrl).digest('hex').slice(0, 16);
+    imagensJson = JSON.stringify({ 'images/patentes/classico-01.webp': impressao });
+    await dispararCiclo(sw8, 'install');
+    await disparaFetch(sw8, foto);
+    const midia = await sw8.caches.open(sw8.MIDIA);
+    check('imagem vista vai para o cache de imagens', midia.m.has(fotoUrl), [...midia.m.keys()]);
+    netDown = true;
+    const semRede = await disparaFetch(sw8, foto);
+    check('offline: imagem já vista continua aparecendo', !!semRede.res && semRede.res.body === 'net:' + fotoUrl, semRede.res && semRede.res.body);
+    const nunca = await disparaFetch(sw8, './images/patentes/classico-02.webp');
+    check('offline: imagem nunca vista dá erro de rede (o app tem fallback)', nunca.res && nunca.res.type === 'error', nunca.res && nunca.res.type);
+    netDown = false;
+    await sw8.caches.open('berzerker-v1');
+    await dispararCiclo(sw8, 'activate');
+    check('atualização preserva as imagens sem mudança', midia.m.has(fotoUrl) && (await sw8.caches.keys()).includes(sw8.MIDIA), await sw8.caches.keys());
+    imagensJson = JSON.stringify({ 'images/patentes/classico-01.webp': 'bbbbbbbbbbbbbbbb' });
+    await dispararCiclo(sw8, 'activate');
+    check('imagem que mudou na publicação sai do cache (será baixada de novo)', !midia.m.has(fotoUrl), [...midia.m.keys()]);
+    imagensJson = null;
+    await disparaFetch(sw8, foto);
+    await dispararCiclo(sw8, 'activate');
+    check('publicação sem imagens.json: nada é descartado', midia.m.has(fotoUrl), [...midia.m.keys()]);
+
+    console.log('\n== SW 5c. Primeira atualização: imagens guardadas pela versão antiga não são baixadas de novo ==');
+    const sw9 = carregarSW();
+    const antigo = await sw9.caches.open('berzerker-v77');
+    await antigo.put(foto, new FakeResponse('foto-antiga.webp'));
+    await antigo.put('./js/app.js', new FakeResponse('codigo-antigo'));
+    await dispararCiclo(sw9, 'install');
+    await dispararCiclo(sw9, 'activate');
+    const nova = await sw9.caches.open(sw9.MIDIA);
+    const migrada = await nova.match(foto);
+    check('imagem da versão antiga passa para o cache de imagens', !!migrada && migrada.body === 'foto-antiga.webp', [...nova.m.keys()]);
+    check('código antigo não é copiado e o cache antigo é apagado', nova.m.size === 1 && !(await sw9.caches.keys()).includes('berzerker-v77'), [...nova.m.keys()]);
 
     console.log('\n== SW 6. Regra de versão do cache (scripts/check-sw-version.js) ==');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-version-'));
@@ -241,7 +285,7 @@ async function disparaFetch(sw, url, { method = 'GET', mode = 'cors' } = {}) {
     console.log('\n== SW 7. Checagem de sintaxe pega um erro introduzido ==');
     const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-syntax-'));
     try {
-        const quebrado = SW_SRC.replace("'./images/badges/primeiro-sangue.webp'", "'./images/badges/primeiro-sangue.webp' './images/badges/ofensiva-semanal.webp'");
+        const quebrado = SW_SRC.replace("'./icon-192.png',", "'./icon-192.png' './icon-512.png',");
         fs.writeFileSync(path.join(tmp2, 'sw.js'), quebrado);
         const r = spawnSync(process.execPath, ['--check', path.join(tmp2, 'sw.js')], { encoding: 'utf8' });
         check('node --check reprova entrada sem vírgula (SyntaxError)', r.status !== 0 && /SyntaxError/.test(r.stderr), r.stderr.slice(0, 200));
