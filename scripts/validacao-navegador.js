@@ -499,21 +499,22 @@ const server = http.createServer((req, res) => {
   fase = 'sw';
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForTimeout(1500);
-  const sw = await page.evaluate(async () => {
+  const sw = await page.evaluate(async versao => {
     const reg = await navigator.serviceWorker.getRegistration();
     const chaves = await caches.keys();
-    const nomes = chaves.length ? await (await caches.open(chaves[0])).keys() : [];
-    const urls = nomes.map(r => new URL(r.url).pathname);
+    const urls = async nome => (await (await caches.open(nome)).keys()).map(r => new URL(r.url).pathname);
+    const app = await urls('berzerker-' + versao);
     return {
-      temSW: !!reg, controlado: !!navigator.serviceWorker.controller, versao: chaves, arquivos: nomes.length,
-      patentes: urls.filter(u => u.includes('/images/patentes/') && u.endsWith('.webp')).length,
-      cards: urls.filter(u => u.includes('/images/cards/') && u.endsWith('.webp')).length
+      temSW: !!reg, controlado: !!navigator.serviceWorker.controller, versao: chaves, arquivos: app.length,
+      js: app.filter(u => u.includes('/js/')).length,
+      arteNoCore: app.filter(u => u.includes('/images/') && u.endsWith('.webp')).length,
+      vistas: (await urls('berzerker-midia')).filter(u => u.endsWith('.webp')).length
     };
-  });
+  }, VERSAO);
   check('service worker registrado e ativo', sw.temSW, JSON.stringify(sw));
-  check('cache offline criado com o CORE', sw.arquivos > 100, sw.arquivos);
+  check('cache offline criado com o CORE (todo o js/)', sw.js === fs.readdirSync('js').filter(f => f.endsWith('.js')).length, JSON.stringify(sw));
   check(`cache da versão ${VERSAO} (lida do sw.js)`, (sw.versao || []).includes('berzerker-' + VERSAO), JSON.stringify(sw.versao));
-  check('B5: 170 imagens de patentes + 17 de cards estão no cache (187 no precache)', sw.patentes === 170 && sw.cards === 17, JSON.stringify(sw));
+  check('arte fora do precache; só as imagens vistas são guardadas', sw.arteNoCore === 0 && sw.vistas > 0 && sw.vistas < 187, JSON.stringify(sw));
 
   await context.setOffline(true);
   fase = 'offline';
@@ -528,13 +529,15 @@ const server = http.createServer((req, res) => {
   check('app abre OFFLINE (service worker servindo o cache)', offline.exports > 400 && offline.logs > 0, JSON.stringify(offline));
   check('sugestões de exercício carregadas offline (datalist)', offline.linhas >= 5, offline.linhas);
   check('histórico continua no DOM offline', offline.historico > 0, offline.historico);
-  const b5Offline = await page.evaluate(async () => {
-    const amostras = ['./images/patentes/classico-01.webp', './images/patentes/zodiaco-10.webp', './images/cards/classico.webp', './images/cards/zodiaco.webp'];
-    const achadas = [];
-    for (const a of amostras) { const r = await caches.match(a); achadas.push(!!r && r.ok); }
-    return achadas;
+  // a imagem da patente apareceu na tela antes de ficar offline: tem que continuar aparecendo
+  const vistasOffline = await page.evaluate(async () => {
+    const midia = await caches.open('berzerker-midia');
+    const fotos = (await midia.keys()).map(r => r.url).filter(u => u.endsWith('.webp'));
+    const ok = [];
+    for (const u of fotos) { const r = await fetch(u); await r.blob(); ok.push(r.ok); }
+    return ok;
   });
-  check('B5: amostras de patentes/cards respondem do cache OFFLINE', b5Offline.every(Boolean), JSON.stringify(b5Offline));
+  check('imagens já vistas respondem do cache OFFLINE', vistasOffline.length > 0 && vistasOffline.every(Boolean), JSON.stringify(vistasOffline));
   await context.setOffline(false);
   fase = 'online-de-novo';
 
@@ -663,7 +666,7 @@ const server = http.createServer((req, res) => {
     return { chaves, nomes, instalando: !!reg.installing, esperando: !!reg.waiting, ativo: !!reg.active,
       controlado: !!navigator.serviceWorker.controller, exporta: Object.keys(window.__diarioExports || {}).length };
   }, VERSAO_NOVA);
-  check(`nova versão instala, ativa e popula o cache ${VERSAO_NOVA}`, atualizado.ativo && atualizado.nomes > 100, JSON.stringify(atualizado));
+  check(`nova versão instala, ativa e popula o cache ${VERSAO_NOVA}`, atualizado.ativo && atualizado.nomes >= fs.readdirSync('js').length, JSON.stringify(atualizado));
   check(`cache da versão antiga (${VERSAO}) é limpo na ativação`, !(atualizado.chaves || []).includes('berzerker-' + VERSAO), JSON.stringify(atualizado.chaves));
   check('app continua funcionando depois da atualização', atualizado.exporta > 400 && errosAtualizacao.length === 0, JSON.stringify({ exporta: atualizado.exporta, erros: errosAtualizacao }));
 

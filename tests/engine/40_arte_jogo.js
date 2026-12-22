@@ -42,7 +42,7 @@ console.log('\n== 23. Badges: 16 medalhões de arte própria ==');
     const heavy = BADGE_SLUGS.filter(s => fs.existsSync(`images/badges/${s}.webp`) && fs.statSync(`images/badges/${s}.webp`).size > 60 * 1024);
     check('16 medalhões de badge existem no disco e ficam leves (<= 60 KB)', missing.length === 0 && heavy.length === 0, { missing, heavy });
     const swSrc = fs.readFileSync('sw.js', 'utf8');
-    check('os 16 badges entram no CORE do service worker', BADGE_SLUGS.every(s => swSrc.includes(`'./images/badges/${s}.webp'`)));
+    check('badges ficam fora do CORE: imagens entram no cache quando são vistas', !/'\.\/images\/badges\//.test(swSrc));
     const appSrc = fonteJs();
     const m = appSrc.match(/const BADGE_ART = [\s\S]*?\]\)/);
     check('BADGE_ART do app lista exatamente os 16 slugs com arte', !!m && BADGE_SLUGS.every(s => m[0].includes(`'${s}'`)) && (m[0].match(/'[a-z0-9-]+'/g) || []).length === 16, m && (m[0].match(/'[a-z0-9-]+'/g) || []).length);

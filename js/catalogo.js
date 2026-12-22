@@ -573,15 +573,17 @@ function detectAutoPR(newLog, allLogs, bodyweight) {
     return est > best + 0.4;
 }
 function qualifyingPRLogs(allLogs, bodyweight) {
-    const history = [];
+    const history = new Map();   // por exercício: detectAutoPR só compara registros do mesmo exercício
     const qualified = new Set();
     (allLogs || []).filter(l => l && l.date).sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)))
         .forEach(log => {
+            const key = prExerciseKey(log);
+            if (!history.has(key)) history.set(key, []);
             if (log.isPR && !logNeedsConfirmation(log)) {
-                const prior = history.map(item => ({ ...item, isPR: qualified.has(item) }));
+                const prior = history.get(key).map(item => ({ ...item, isPR: qualified.has(item) }));
                 if (detectAutoPR(log, prior, bodyweight)) qualified.add(log);
             }
-            history.push(log);
+            history.get(key).push(log);
         });
     return qualified;
 }
@@ -884,8 +886,17 @@ const SINONIMOS = {
 };
 
 // Texto sem acento/caixa — usado em TODA a busca (tolera "supino inclinado halter")
+// Função pura, chamada milhares de vezes por cálculo de XP (PRs, grupos): guarda cada resultado.
+// O cache mora na própria função porque ela já é usada durante o carregamento do módulo.
 function normalizeText(s) {
-    return String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const cache = normalizeText.cache || (normalizeText.cache = new Map());
+    const bruto = String(s ?? '');
+    let norm = cache.get(bruto);
+    if (norm === undefined) {
+        norm = bruto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+        cache.set(bruto, norm);
+    }
+    return norm;
 }
 
 // Índice normalizado (sem acento nem caixa) → entrada do catálogo

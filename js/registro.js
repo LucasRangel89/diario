@@ -22,7 +22,7 @@ import { renderExerciseTagLine } from './busca.js';
 import { generateStoryCard } from './cartoes.js';
 import { saveLogsToStorage } from './persistencia.js';
 import { appendSessionExtra, renderSession, spawnDamageFloat, updateSessionExtraHint } from './sessao.js';
-import { renderBossBattleUI } from './boss.js';
+import { renderBossBattleUI, updateBossDamage } from './boss.js';
 import { INP, LBL, MUSCLE_OPTIONS, NEXT_GOALS, TECHNIQUES, activeGameThemeId, activeSession, activeTab, alertModal, escapeHtml, fmtN, formatShortBR, getTodayLocalISO, logs, refreshAll, savedWorkouts, settings, setEditorState, shakeElement, updateSummaryMetrics, userBodyweight } from './app.js';
 
 // ============================ FORMULÁRIO DE REGISTRO ============================
@@ -608,8 +608,8 @@ function handleFilterDateChange(newDate) {
     renderLogsTable();
     updateSummaryMetrics();
     renderRecoveryMap();
-    renderBossBattleUI();
-    generateStoryCard();
+    if (activeTab === 'boss') renderBossBattleUI(); else updateBossDamage();
+    if (activeTab === 'story') generateStoryCard();
 }
 
 function getFilteredLogs() {

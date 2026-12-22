@@ -112,10 +112,9 @@ Pré-requisito: servir por **https** ou `localhost` (o app só registra o SW em 
 - [ ] Fechar o app, desligar a rede e abrir pelo ícone instalado: deve abrir do cache.
 - [ ] Confirmar que nada de novo foi baixado (DevTools → Application → Cache Storage →
       `berzerker-v<VERSION do sw.js>` com o CORE; fora isso, só `vendor/chart.umd.js` é externo).
-- [ ] Ficar offline **logo na primeira visita** e conferir o emblema da patente (cabeçalho) e a
-      arte do Story Card: desde a B5 (v47) as 110 imagens estão no CORE, então devem carregar;
-      o gate headless já confere a presença no cache e amostras offline, mas a conferência
-      visual no aparelho continua manual.
+- [ ] Ficar offline **logo na primeira visita** e conferir o emblema da patente (cabeçalho): desde
+      a v78 só o que já apareceu na tela fica guardado (cache `berzerker-midia`). Arte nunca
+      aberta (Story Card, chefões, outros temas) não carrega sem rede.
 - [ ] **Não validado automaticamente**: queda de rede real no meio do uso e
       comportamento em rede instável/lenta.
 

@@ -2,7 +2,7 @@ import { dataISOValida } from './datas.js';
 import { CATALOG_TIPOS, EXERCISE_CATALOG_FULL, catalogInfo, inferExerciseType, logCargaEfetiva, logFullMeta, logVolumeKg, normalizeMuscle, sinalProximaSessao } from './catalogo.js';
 import { cardioXP } from './gamificacao.js';
 import { getCustomExercises } from './custom_exercises.js';
-import { alertModal, escapeHtml, fmtN, getTodayLocalISO, histVolChartInstance, logs, parseCSVRows, refreshAll, saveBodyweight, saveGameState, saveLogsToStorage, saveSettings, setHistVolChartInstance, setLogs, setUserBodyweight, setWeightLog, settings, userBodyweight, weightLog } from './app.js';
+import { alertModal, escapeHtml, fmtN, getTodayLocalISO, histVolChartInstance, logs, parseCSVRows, refreshAll, saveBodyweight, saveGameState, saveLogsToStorage, saveSettings, setHistVolChartInstance, setLogs, setUserBodyweight, setWeightLog, settings, userBodyweight, weightLog, comChart } from './app.js';
 /* ============================================================
    HISTÓRICO — formato da planilha do usuário
    Vistas: Log | Progresso | Semana a semana | Peso corporal
@@ -69,14 +69,33 @@ function renderHistory() {
     drawVolumeChartMini();
 }
 
+// A tabela mostra só os registros mais recentes (milhares de linhas travam o celular);
+// os totais do rodapé continuam somando tudo o que passou no filtro.
+const HIST_PAGINA = 100;
+let historyLimite = HIST_PAGINA;
+
+function registrosMaisRecentes(rows, n) {
+    if (rows.length <= n) return rows;
+    // Por data; no empate vale a posição na lista (registro novo entra no início). A ordem exibida não muda.
+    const escolhidos = new Set(rows.map((l, i) => [l, i])
+        .sort((a, b) => String(b[0].date || '').localeCompare(String(a[0].date || '')) || a[1] - b[1])
+        .slice(0, n).map(([l]) => l));
+    return rows.filter(l => escolhidos.has(l));
+}
+
+function mostrarMaisHistorico() {
+    historyLimite += HIST_PAGINA;
+    renderHistory();
+}
+
 function historyLogHTML() {
     const rows = historyFilteredLogs();
+    const visiveis = registrosMaisRecentes(rows, historyLimite);
     const totalVol = rows.filter(l => l.kind !== 'corrida').reduce((a, l) => a + logVolumeKg(l), 0);
-    let totalKm = 0;
-    let body = rows.map(l => {
+    const totalKm = rows.filter(l => l.kind === 'corrida').reduce((a, l) => a + (Number(l.distanceKm) || 0), 0);
+    let body = visiveis.map(l => {
         if (l.kind === 'corrida') {
             const km = Number(l.distanceKm) || 0;
-            totalKm += km;
             const min = Number(l.durationMin) || 0;
             const pace = km > 0 ? Math.round(min / km * 10) / 10 : 0;
             return `<tr class="${l.conferir ? 'bg-amber-500/10' : ''} bg-cyan-900/10">
@@ -138,7 +157,11 @@ function historyLogHTML() {
             <tbody class="divide-y divide-gray-700/50">${body || `<tr><td colspan="22" class="text-center py-8 text-gray-400">Sem lançamentos no filtro.</td></tr>`}</tbody>
         </table>
     </div>
-    <p class="text-xs text-gray-400 mt-2">⚠️ = linha marcada como "Conferir?". Volume: <b class="text-white">${fmtN(totalVol, 0)} kg</b>${totalKm > 0 ? ` · Cardio: <b class="text-cyan-300">${String(totalKm).replace('.', ',')} km</b>` : ''}.</p>`;
+    <p class="text-xs text-gray-400 mt-2">⚠️ = linha marcada como "Conferir?". Volume: <b class="text-white">${fmtN(totalVol, 0)} kg</b>${totalKm > 0 ? ` · Cardio: <b class="text-cyan-300">${String(totalKm).replace('.', ',')} km</b>` : ''}.</p>${visiveis.length < rows.length ? `
+    <div class="flex flex-wrap items-center justify-between gap-2 mt-2">
+        <span class="text-xs text-gray-400">Mostrando os <b class="text-white">${visiveis.length}</b> registros mais recentes de ${rows.length}. Os totais consideram todos.</span>
+        <button type="button" data-action="mostrarMaisHistorico" class="min-h-[44px] px-4 bg-berzerker-border hover:bg-gray-700 text-white text-xs font-bold uppercase rounded-lg">Mostrar mais ${Math.min(HIST_PAGINA, rows.length - visiveis.length)}</button>
+    </div>` : ''}`;
 }
 
 function historyProgressoHTML() {
@@ -311,7 +334,7 @@ function setBodyweightFromLog() {
 
 function drawVolumeChartMini() {
     const canvas = document.getElementById('chart-hist-volume');
-    if (!canvas || historyView !== 'semanas' || typeof Chart === 'undefined') return;
+    if (!canvas || historyView !== 'semanas' || !comChart(drawVolumeChartMini)) return;
     const w1 = getWeek1Start();
     const start = new Date(w1 + 'T12:00:00');
     const labels = [], vols = [];
@@ -920,6 +943,7 @@ function importPlanilhaCSV(text) {
     histGrupoChipHTML,
     histSessaoDetalheHTML,
     renderHistory,
+    mostrarMaisHistorico,
     historyLogHTML,
     historyProgressoHTML,
     getWeek1Start,
@@ -946,4 +970,4 @@ function importPlanilhaCSV(text) {
     g.registerDiarioActions(actionFns);
     g.__diarioExportFiles = Object.assign(g.__diarioExportFiles || {}, { "js/historico.js": Object.keys(exports_).length });
 })(typeof window !== 'undefined' ? window : globalThis);
-export { historyView, switchHistoryView, historyFilteredLogs, histDataBR, metricaProgresso, histGrupoChipHTML, histSessaoDetalheHTML, renderHistory, historyLogHTML, historyProgressoHTML, getWeek1Start, setWeek1Start, historySemanasHTML, historyPesoHTML, addWeightLog, removeWeightLog, setBodyweightFromLog, drawVolumeChartMini, csvNum, buildPlanilhaCSV, exportCSV, parseDateBRorISO, importCSV, parseSheetLogRows, importPlanilhaCSV };
+export { historyView, switchHistoryView, historyFilteredLogs, histDataBR, metricaProgresso, histGrupoChipHTML, histSessaoDetalheHTML, renderHistory, mostrarMaisHistorico, historyLogHTML, historyProgressoHTML, getWeek1Start, setWeek1Start, historySemanasHTML, historyPesoHTML, addWeightLog, removeWeightLog, setBodyweightFromLog, drawVolumeChartMini, csvNum, buildPlanilhaCSV, exportCSV, parseDateBRorISO, importCSV, parseSheetLogRows, importPlanilhaCSV };

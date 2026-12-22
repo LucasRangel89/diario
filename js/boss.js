@@ -17,8 +17,7 @@
 import { THEMES, bossRewardXP, computeBossProgress, effectiveSetAllocations, logDamageKg, weaknessGroupForWeek } from './gamificacao.js';
 import { qualifyingPRLogs } from './catalogo.js';
 import { logsForTheme, saveGameState } from './persistencia.js';
-import { getAnimalRankForSession } from './sessao.js';
-import { BOSSES, THEME, activeGameThemeId, alertModal, bossPortraits, ensureThemeGameSave, escapeHtml, fmtN, getTodayLocalISO, mensagemImagemSalva, portraitObjectURLs, saveBlobChecked, userBodyweight } from './app.js';
+import { BOSSES, THEME, activeGameThemeId, activeTab, alertModal, bossPortraits, ensureThemeGameSave, escapeHtml, fmtN, getTodayLocalISO, logs, mensagemImagemSalva, portraitObjectURLs, saveBlobChecked, userBodyweight } from './app.js';
 
 // ============================ BOSS BATTLE ============================
 function activeBossProgress() {
@@ -309,10 +308,9 @@ async function hydratePortraitBlobs() {
             mudou = true;
         } catch (e) { /* imagem inválida: mantém o dataURL */ }
     }
-    if (mudou) { saveGameState(); renderBossBattleUI(); }
-    else if (ids.some(id => bossPortraits[id] && String(bossPortraits[id]).startsWith('idb:') && portraitObjectURLs[bossPortraits[id]])) {
-        renderBossBattleUI();
-    }
+    if (mudou) saveGameState();
+    const redesenhar = mudou || ids.some(id => bossPortraits[id] && String(bossPortraits[id]).startsWith('idb:') && portraitObjectURLs[bossPortraits[id]]);
+    if (redesenhar && activeTab === 'boss') renderBossBattleUI();
 }
 
 // Cache de imagens para desenho em canvas (o canvas precisa de HTMLImageElement)
@@ -327,18 +325,24 @@ function getBossImg(src) {
     return img;
 }
 
-function renderBossBattleUI() {
+// Dano do dia no chefão: aparece na tela principal, então é calculado (e o combate gravado)
+// mesmo com a aba Boss fechada. O resto da aba só é desenhado quando ela está aberta.
+function updateBossDamage() {
     const prog = activeBossProgress();
     const filterDate = document.getElementById('filter-date').value || getTodayLocalISO();
-    const rank = getAnimalRankForSession(filterDate);
     const gameLogs = logsForTheme(activeGameThemeId);
     const qualifiedPRs = qualifyingPRLogs(gameLogs, userBodyweight);
     const effectiveCredits = effectiveSetAllocations(gameLogs);
     const activeWeakness = weaknessGroupForWeek(gameLogs, filterDate, effectiveCredits);
-    const todayDmg = Math.round(rank.dayLogs.filter(l => l.xpTheme === activeGameThemeId).reduce((a, l) => a + logDamageKg({ ...l, isPR: qualifiedPRs.has(l) }, userBodyweight, prog.current, effectiveCredits.get(l) || 0, activeWeakness), 0));
+    const todayDmg = Math.round(logs.filter(l => l.date === filterDate && l.xpTheme === activeGameThemeId).reduce((a, l) => a + logDamageKg({ ...l, isPR: qualifiedPRs.has(l) }, userBodyweight, prog.current, effectiveCredits.get(l) || 0, activeWeakness), 0));
 
     document.getElementById('boss-today-dmg-display').textContent = `${todayDmg.toLocaleString()} DMG`;
     document.getElementById('stat-boss-dmg').textContent = `${todayDmg.toLocaleString()} DMG`;
+    return { prog, activeWeakness };
+}
+
+function renderBossBattleUI() {
+    const { prog, activeWeakness } = updateBossDamage();
 
     const currentBoss = prog.current;
     const portrait = bossPortraitSrc(currentBoss.id);
@@ -678,6 +682,7 @@ function renderReservaStudio() {
         _bossImgCache,
         getBossImg,
         renderBossBattleUI,
+        updateBossDamage,
         BOSS_LIGHTBOX_ID,
         bossLightboxIdx,
         bossStatusLabel,
@@ -706,4 +711,4 @@ function renderReservaStudio() {
     g.__diarioExportFiles = Object.assign(g.__diarioExportFiles || {}, { "js/boss.js": Object.keys(exports_).length });
 })(typeof window !== 'undefined' ? window : globalThis);
 
-export { DEFAULT_BOSS_PORTRAITS, bossPortraitSrc, resolvePortraitSrc, hydratePortraitBlobs, _bossImgCache, getBossImg, renderBossBattleUI, BOSS_LIGHTBOX_ID, bossLightboxIdx, bossStatusLabel, bossStatusClass, bossPortraitDownloadName, openBossLightbox, closeBossLightbox, navBossLightbox, renderBossLightbox, uploadBossPortrait, reservaManifest, reservaBossId, loadReservaManifest, reservaGroups, selectReservaBoss, applyReservaPortrait, resetBossPortraitToDefault, renderReservaStudio };
+export { DEFAULT_BOSS_PORTRAITS, bossPortraitSrc, resolvePortraitSrc, hydratePortraitBlobs, _bossImgCache, getBossImg, renderBossBattleUI, updateBossDamage, BOSS_LIGHTBOX_ID, bossLightboxIdx, bossStatusLabel, bossStatusClass, bossPortraitDownloadName, openBossLightbox, closeBossLightbox, navBossLightbox, renderBossLightbox, uploadBossPortrait, reservaManifest, reservaBossId, loadReservaManifest, reservaGroups, selectReservaBoss, applyReservaPortrait, resetBossPortraitToDefault, renderReservaStudio };
